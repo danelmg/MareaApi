@@ -1,0 +1,6 @@
+@MareaApi_HostAddress = http://localhost:5221
+
+GET {{MareaApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
