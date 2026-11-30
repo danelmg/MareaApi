@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using MareaApi.Data;
 using MareaApi.Models;
+using MareaApi.Dtos;
 
 namespace MareaApi.Controllers;
 
@@ -252,5 +253,110 @@ public class OrdenesController : ControllerBase
         _dbContext.Ordenes.Remove(orden);
         await _dbContext.SaveChangesAsync();
         return NoContent();
+    }
+
+    // funcion para cobrar una orden
+    // se recibe el metodo de pago de efectivo o tarjeta y si es efectivo con cuanto pago el cliente
+    [HttpPost("{id}/cobrar")]
+    public async Task<ActionResult> CobrarOrden([FromRoute] int id, [FromBody] Pago datosPago)
+    {
+        // hace que solo se puedan cobrar ordenes abiertas
+        var orden = await _dbContext.Ordenes.FirstOrDefaultAsync(o => o.Id == id && o.Estado == "abierta");
+        if (orden == null)
+        {
+            return BadRequest("La orden no existe o ya fue cobrada");
+        }
+        // no se puede cobrar si la caja no esta abierta
+        var caja = await _dbContext.Cajas.FirstOrDefaultAsync(c => c.Estado == "abierta");
+        if (caja == null)
+        {
+            return BadRequest("No hay caja abierta primero abre la caja");
+        }
+        //solo puede ser efectivo o tarjeta
+        if (datosPago.Metodo != "efectivo" && datosPago.Metodo != "tarjeta")
+        {
+            return BadRequest("El método debe ser efectivo o tarjeta");
+        }
+        // trae los productos de la orden
+        List<DetalleOrden> detalles = await _dbContext.DetallesOrden.Where(d => d.OrdenId == id).ToListAsync();
+        if (detalles.Count == 0)
+        {
+            return BadRequest("La orden no tiene productos");
+        }
+        // saca el subtotal
+        decimal subtotal = 0;
+        foreach (var detalle in detalles)
+        {
+            subtotal = subtotal + (detalle.PrecioUnitario * detalle.Cantidad);
+        }
+        // se arma el pago
+        Pago pago = new Pago();
+        pago.OrdenId = id;
+        pago.CajaId = caja.Id;
+        pago.Metodo = datosPago.Metodo;
+        pago.Subtotal = subtotal;
+        pago.CobradoEn = DateTime.UtcNow;
+
+        if (datosPago.Metodo == "efectivo")
+        {
+            // en efectivo no hay recargo pero hay que revisar que alcance el dinero
+            if (datosPago.MontoRecibido == null || datosPago.MontoRecibido < subtotal)
+            {
+                return BadRequest("El monto recibido no alcanza para pagar la orden");
+            }
+            pago.Recargo = 0;
+            pago.Total = subtotal;
+            pago.MontoRecibido = datosPago.MontoRecibido;
+            pago.Cambio = datosPago.MontoRecibido - subtotal;
+        }
+        else
+        {
+            // con tarjeta se suma el 3% de comision de la terminal
+            pago.Recargo = Math.Round(subtotal * 0.03m, 2);
+            pago.Total = subtotal + pago.Recargo;
+        }
+        // la orden pasa a cobrada
+        orden.Estado = "cobrada";
+        await _dbContext.Pagos.AddAsync(pago);
+        await _dbContext.SaveChangesAsync();
+        return Ok(pago);
+    }
+
+    // funcion para cancelar una orden que ya se cobro
+    // solo el admin puede y solo mientras la caja de ese turno siga abierta
+    [HttpPut("{id}/cancelar")]
+    public async Task<ActionResult> CancelarOrden([FromRoute] int id, [FromBody] CancelacionDto cancelacion)
+    {
+        var orden = await _dbContext.Ordenes.FirstOrDefaultAsync(o => o.Id == id && o.Estado == "cobrada");
+        if (orden == null)
+        {
+            return BadRequest("La orden no existe o no está cobrada");
+        }
+        // revisa que quien cancela sea admin
+        var usuario = await _dbContext.Usuarios.FirstOrDefaultAsync(u => u.Id == cancelacion.UsuarioId && u.Activo == true);
+        if (usuario == null || usuario.Rol != "admin")
+        {
+            return BadRequest("Solo el admin puede cancelar órdenes");
+        }
+        // busca el pago de la orden
+        var pago = await _dbContext.Pagos.FirstOrDefaultAsync(p => p.OrdenId == id);
+        if (pago == null)
+        {
+            return BadRequest("No se encontró el pago de la orden");
+        }
+        // revisa que la caja donde se cobro siga abierta
+        var caja = await _dbContext.Cajas.FirstOrDefaultAsync(c => c.Id == pago.CajaId);
+        if (caja == null || caja.Estado != "abierta")
+        {
+            return BadRequest("No se puede cancelar porque ya se hizo el corte de esa caja");
+        }
+        // se marca como cancelada
+        // el pago se queda guardado pero ya no cuenta en el corte
+        orden.Estado = "cancelada";
+        orden.MotivoCancelacion = cancelacion.Motivo;
+        orden.CanceladaPorId = cancelacion.UsuarioId;
+        orden.CanceladaEn = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync();
+        return Ok(orden);
     }
 }
