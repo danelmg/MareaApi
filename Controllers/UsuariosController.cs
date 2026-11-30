@@ -125,4 +125,27 @@ public class UsuariosController : ControllerBase
         await _dbContext.SaveChangesAsync();
         return NoContent();
     }
+
+    // funcion para iniciar sesion
+    // revisa el usuario y la contraseña y regresa los datos del usuario
+    [HttpPost("login")]
+    public async Task<ActionResult> Login([FromBody] LoginDto login)
+    {
+        // busca al usuario por su nombre de usuario
+        var usuario = await _dbContext.Usuarios.FirstOrDefaultAsync(u => u.NombreUsuario == login.NombreUsuario && u.Activo == true);
+        if (usuario == null)
+        {
+            return Unauthorized("Usuario o contraseña incorrectos");
+        }
+        // compara la contraseña que escribio con el hash guardado
+        var hasher = new PasswordHasher<Usuario>();
+        var resultado = hasher.VerifyHashedPassword(usuario, usuario.PasswordHash, login.Password);
+        if (resultado == PasswordVerificationResult.Failed)
+        {
+            return Unauthorized("Usuario o contraseña incorrectos");
+        }
+        // si todo esta bien se regresan los datos del usuario
+        // y la contraseña no sale por el JsonIgnore
+        return Ok(usuario);
+    }
 }
