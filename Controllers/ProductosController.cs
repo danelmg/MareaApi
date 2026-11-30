@@ -4,7 +4,6 @@ using MareaApi.Data;
 using MareaApi.Models;
 
 namespace MareaApi.Controllers;
-// Creamos el controlador del catálogo de productos del menú
 [Route("api/[controller]")]
 [ApiController]
 public class ProductosController : ControllerBase
