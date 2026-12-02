@@ -102,6 +102,38 @@ public class CajaController : ControllerBase
         return Ok(retiros);
     }
 
+    // funcion para ver las ordenes cobradas de la caja
+    // se usa para que el admin pueda cancelar una orden que se cobro mal
+    [HttpGet("{id}/cobradas")]
+    public async Task<ActionResult> ObtenerOrdenesCobradas([FromRoute] int id)
+    {
+        // trae los pagos de esta caja del mas nuevo al mas viejo
+        List<Pago> pagos = await _dbContext.Pagos
+            .Where(p => p.CajaId == id)
+            .OrderByDescending(p => p.CobradoEn)
+            .ToListAsync();
+        // lista donde se guarda cada orden con los datos de su pago
+        List<object> resultado = new List<object>();
+        foreach (var pago in pagos)
+        {
+            // solo se agregan las ordenes cobradas, las canceladas ya no
+            var orden = await _dbContext.Ordenes.FirstOrDefaultAsync(o => o.Id == pago.OrdenId);
+            if (orden != null && orden.Estado == "cobrada")
+            {
+                resultado.Add(new
+                {
+                    id = orden.Id,
+                    tipo = orden.Tipo,
+                    mesa = orden.Mesa,
+                    metodo = pago.Metodo,
+                    total = pago.Total,
+                    cobradoEn = pago.CobradoEn
+                });
+            }
+        }
+        return Ok(resultado);
+    }
+
     // funcion para cerrar la caja y hacer el corte
     [HttpPost("{id}/cerrar")]
     public async Task<ActionResult> CerrarCaja([FromRoute] int id, [FromBody] Caja datosCierre)
