@@ -6,6 +6,8 @@ Fue elaborado por Danna Castillo y Dulce Martínez, como proyecto final de Progr
 
 La parte visual está en [marea-app](https://github.com/danelmg/marea-app).
 
+La app publicada está en https://marea-app-ug.netlify.app y la API en https://marea-api.runasp.net/api/productos
+
 ## Qué usamos
 - ASP.NET Core con .NET 10
 - Entity Framework para crear las tablas con migraciones
